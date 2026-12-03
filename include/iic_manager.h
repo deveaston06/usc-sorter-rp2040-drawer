@@ -1,72 +1,58 @@
 #ifndef IIC_MANAGER_H
 #define IIC_MANAGER_H
 
-#include <EEPROM.h>
-#include <Wire.h>
+#include <Arduino.h>
+#include <arc_bus.h>
 #include <led_manager.h>
 
-// ── Bus 0 pins (arduino-pico defaults) ───────────────────────
-#define BUS0_SDA 0
-#define BUS0_SCL 1
-
-// ── Bus 1 pins ────────────────────────────────────────────────
-#define BUS1_SDA 26
-#define BUS1_SCL 27
-
-// ── ALERT pins ────────────────────────────────────────────────
-#define PIN_ALERT_UP 15  // ALERT to ESP32 (open-drain output)
-#define PIN_ALERT_DOWN 2 // ALERT from ATtiny85 (input, external pull-up)
-
-#define ALERT_DEBOUNCE_MS 20
-
-// ── I2C addresses ─────────────────────────────────────────────
-#define ADDR_ARP_DEFAULT 0x55
-#define ADDR_UNASSIGNED 0x55
-#define ADDR_ESP32_BCAST 0x00
-
-// ── Commands (shared with ESP32 and ATtiny85) ─────────────────
-#define CMD_GET_UDID 0x01
-#define CMD_ASSIGN_ADDR 0x02
-#define CMD_PREPARE_ARP 0x03
-#define CMD_SCAN_MODULES 0x05
-#define CMD_SYNC_PSA 0x06
+// Application commands (library commands are 0x01 to 0x06)
+#define CMD_SCAN_MODULES 0x07
+#define CMD_SYNC_PSA 0x08
 #define CMD_LED_GREEN 0x10
 #define CMD_LED_RED 0x11
 #define CMD_LED_BLUE 0x12
 
-// ── EEPROM layout ─────────────────────────────────────────────
-// 0-8:   Own UDID (9 bytes)
-// 9:    Assigned addr (1 byte)
-// 10-89: PSA table, 8 entries x 10 bytes
-//        each entry: [serial 4 bytes][psa 1 byte][valid 1 byte][udid 9 bytes -
-//        serial overlap] simplified: [udid 9 bytes][psa 1 byte]
-#define EE_UDID_START 0
-#define EE_ASSIGNED_ADDR 9
-#define EE_PSA_TABLE_START 19
-#define PSA_ENTRY_SIZE 11 // 9 UDID + 1 PSA + 1 persistent flag
-#define PSA_MAX_ENTRIES 8
-#define EEPROM_SIZE 256
+// Typed constants so begin() picks the right overload
+static const uint8_t DOWN_SDA = 0;
+static const uint8_t DOWN_SCL = 1;
+static const int8_t PIN_ALERT_DOWN = 2;
+static const uint8_t UP_SDA = 14;
+static const uint8_t UP_SCL = 15;
+static const int8_t PIN_ALERT_UP = 28;
+static const uint32_t I2C_FREQ = 100000;
 
-// ── UDID constants ────────────────────────────────────────────
-#define UDID_SIZE 9
-#define DEVICE_TYPE_RP2040 0x2040
-#define PROTOCOL_VERSION 0x0001
-#define CAPABILITIES 0x03 // master + slave
-
-// ── SYSTEM PROTOCOL CONSTRAINTS -------------------------------
-#define MAX_TINY_MODULES 225
-#define TINY_START_ADDRESS 0x40
-#define RX_BUF_SIZE 128
-
-// ── OTHER -----------------------------------------------------
-#define SCAN_INTERVAL_MS 5000
+#define TINY_ADDR_START 0x20
+#define TINY_ADDR_END 0x47
+#define MAX_TINY_PER_DRAWER 8
+#define ALERT_DEBOUNCE_MS 20
 #define WAIT_FOR_ESP32_MS 250
-#define WIRE_RETRY_COUNT 3
+#define PROBE_GAP_MS 5
+
+#define EE_UDID_OFFSET 0
+#define PROTOCOL_VERSION 0x0001
+#define DEVICE_TYPE_RP2040 0x2040
+#define CAPABILITIES 0x03
+
+#define TINY_ENTRY_SIZE (1 + ARC_UDID_SIZE)
+#define REPLY_LEN (1 + MAX_TINY_PER_DRAWER * TINY_ENTRY_SIZE)
+
+#define FRAME_MAX 16
+#define QUEUE_LEN 16
+
+static ARCBus downBus(&Wire);
+static ARCBus upBus(&Wire1);
+
+// Scan reply, always full length: [count][addr udid 9] x 8, padded with 0xFF
+static uint8_t replyBuf[REPLY_LEN];
+
 
 void iic_init();
 void iic_update();
-void iic_writeUDID(uint32_t serialNumber);
-static void tiny_remove(uint8_t addr);
-static void downstream_enumerate();
+void iic_writeUDID(uint32_t serialNumber); // first flash only
 
-#endif // !IIC_MANAGER_H
+bool iic_isResolved();
+uint8_t iic_getAddr();
+uint8_t iic_getTinyCount();
+uint8_t iic_getTinyAddr(uint8_t idx);
+
+#endif
